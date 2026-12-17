@@ -32,11 +32,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }
 
 dependencies {
+    implementation(libs.timber)
+    implementation(libs.androidx.splashscreen)
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation(platform(libs.androidx.compose.bom))

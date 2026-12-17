@@ -21,3 +21,4 @@ local.properties
 keystore.properties
 .env
 *.hprof
+/TravelCalc-plan.txt

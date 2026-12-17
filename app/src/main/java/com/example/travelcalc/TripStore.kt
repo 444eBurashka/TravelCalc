@@ -1,6 +1,7 @@
 package com.example.travelcalc
 
 import android.content.Context
+import timber.log.Timber
 import com.example.travelcalc.domain.*
 import java.time.LocalDate
 import java.util.Currency
@@ -11,16 +12,33 @@ internal class TripStore(context: Context) {
     private val preferences = context.getSharedPreferences("travelcalc", Context.MODE_PRIVATE)
 
     fun load(): List<Trip> {
-        val collection = preferences.getString("trips", null)
-        if (collection != null) return JSONArray(collection).objects().map(::decode)
-
-        val legacyTrip = preferences.getString("trip", null) ?: return emptyList()
-        return listOf(decode(JSONObject(legacyTrip)))
+        Timber.tag("TravelCalc").d("TripStore: loading")
+        try {
+            val collection = preferences.getString("trips", null)
+            val legacy = preferences.getString("trip", null)
+            val trips = when {
+                collection != null -> JSONArray(collection).objects().map(::decode)
+                legacy != null -> listOf(decode(JSONObject(legacy)))
+                else -> emptyList()
+            }
+            Timber.tag("TravelCalc").i("TripStore: loaded %d trips", trips.size)
+            return trips
+        } catch (failure: Exception) {
+            Timber.tag("TravelCalc").e("TripStore: load failed (%s)", failure.javaClass.simpleName)
+            throw failure
+        }
     }
 
     fun save(trips: List<Trip>) {
-        val json = JSONArray(trips.map(::encode))
-        preferences.edit().putString("trips", json.toString()).remove("trip").apply()
+        Timber.tag("TravelCalc").d("TripStore: saving %d trips", trips.size)
+        try {
+            val json = JSONArray(trips.map(::encode))
+            preferences.edit().putString("trips", json.toString()).remove("trip").apply()
+            Timber.tag("TravelCalc").i("TripStore: write queued")
+        } catch (failure: Exception) {
+            Timber.tag("TravelCalc").e("TripStore: save failed (%s)", failure.javaClass.simpleName)
+            throw failure
+        }
     }
 
     private fun decode(json: JSONObject): Trip {
