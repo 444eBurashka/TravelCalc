@@ -1,0 +1,112 @@
+package com.example.travelcalc
+
+import android.content.Context
+import com.example.travelcalc.domain.*
+import java.time.LocalDate
+import java.util.Currency
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class TripStore(context: Context) {
+    private val preferences = context.getSharedPreferences("travelcalc", Context.MODE_PRIVATE)
+
+    fun load(): List<Trip> {
+        val collection = preferences.getString("trips", null)
+        if (collection != null) return JSONArray(collection).objects().map(::decode)
+
+        val legacyTrip = preferences.getString("trip", null) ?: return emptyList()
+        return listOf(decode(JSONObject(legacyTrip)))
+    }
+
+    fun save(trips: List<Trip>) {
+        val json = JSONArray(trips.map(::encode))
+        preferences.edit().putString("trips", json.toString()).remove("trip").apply()
+    }
+
+    private fun decode(json: JSONObject): Trip {
+        val rates = json.getJSONObject("rates")
+        return Trip(
+            TripId(json.optString("id", "local")),
+            json.getString("name"),
+            json.getJSONArray("people").objects().map {
+                Participant(ParticipantId(it.getString("id")), it.getString("name"))
+            },
+            Currency.getInstance(json.getString("currency")),
+            rates.keys().asSequence().associate {
+                Currency.getInstance(it) to rates.getString(it).toBigDecimal()
+            },
+            json.getJSONArray("expenses").objects().map { entry ->
+                val shares = entry.getJSONArray("shares").objects()
+                val split = if (entry.getBoolean("equal")) {
+                    ExpenseSplit.Equal(shares.map { ParticipantId(it.getString("id")) }.toSet())
+                } else {
+                    ExpenseSplit.Exact(shares.associate {
+                        ParticipantId(it.getString("id")) to it.getString("amount").toBigDecimal()
+                    })
+                }
+                Expense(
+                    ExpenseId(entry.getString("id")),
+                    entry.getString("title"),
+                    LocalDate.parse(entry.getString("date")),
+                    Money(entry.getString("amount").toBigDecimal(), Currency.getInstance(entry.getString("currency"))),
+                    ParticipantId(entry.getString("payer")),
+                    split,
+                    entry.optString("category"), entry.optString("stage"),
+                )
+            },
+            json.optJSONArray("budget")?.objects().orEmpty().map { entry ->
+                val outcome = when (entry.getString("status")) {
+                    "planned" -> BudgetOutcome.Planned
+                    "free" -> BudgetOutcome.Free
+                    "paid" -> BudgetOutcome.Paid(ExpenseId(entry.getString("expenseId")))
+                    else -> error("Unknown budget status")
+                }
+                BudgetItem(entry.getString("id"), entry.getString("title"), entry.getString("category"),
+                    entry.getString("stage"), entry.getString("planned").toBigDecimal(), outcome)
+            },
+            json.optBoolean("archived"),
+        )
+    }
+
+    private fun encode(trip: Trip): JSONObject {
+        val rates = JSONObject()
+        trip.rates.forEach { (currency, rate) -> rates.put(currency.currencyCode, rate.toPlainString()) }
+        val people = JSONArray(trip.participants.map {
+            JSONObject().put("id", it.id.value).put("name", it.name)
+        })
+        val expenses = JSONArray(trip.expenses.map { expense ->
+            val shares = when (val split = expense.split) {
+                is ExpenseSplit.Equal ->
+                    split.participants.map { JSONObject().put("id", it.value) }
+                is ExpenseSplit.Exact ->
+                    split.amounts.map { (id, amount) ->
+                        JSONObject().put("id", id.value).put("amount", amount.toPlainString())
+                    }
+            }
+            JSONObject()
+                .put("id", expense.id.value)
+                .put("title", expense.title)
+                .put("category", expense.category).put("stage", expense.stage)
+                .put("date", expense.date.toString())
+                .put("amount", expense.cost.amount.toPlainString())
+                .put("currency", expense.cost.currency.currencyCode)
+                .put("payer", expense.paidBy.value)
+                .put("equal", expense.split is ExpenseSplit.Equal)
+                .put("shares", JSONArray(shares))
+        })
+        val budget = JSONArray(trip.budget.map { item ->
+            val entry = JSONObject().put("id", item.id).put("title", item.title)
+                .put("category", item.category).put("stage", item.stage)
+                .put("planned", item.plannedAmount.toPlainString())
+            when (val outcome = item.outcome) {
+                BudgetOutcome.Planned -> entry.put("status", "planned")
+                BudgetOutcome.Free -> entry.put("status", "free")
+                is BudgetOutcome.Paid -> entry.put("status", "paid").put("expenseId", outcome.expenseId.value)
+            }
+        })
+        return JSONObject().put("id", trip.id.value).put("archived", trip.archived).put("name", trip.name).put("currency", trip.settlementCurrency.currencyCode)
+            .put("people", people).put("rates", rates).put("expenses", expenses).put("budget", budget)
+    }
+
+    private fun JSONArray.objects(): List<JSONObject> = List(length(), ::getJSONObject)
+}
