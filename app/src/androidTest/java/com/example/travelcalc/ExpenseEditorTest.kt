@@ -3,10 +3,8 @@ package com.example.travelcalc
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.travelcalc.domain.*
-import com.example.travelcalc.ui.ExpenseEditor
+import com.example.travelcalc.ui.TravelCalcScreen
 import com.example.travelcalc.ui.theme.TravelCalcTheme
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.fillMaxSize
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.Currency
@@ -27,9 +25,11 @@ class ExpenseEditorTest {
         var saved: Expense? = null
         compose.setContent {
             TravelCalcTheme {
-                ExpenseEditor(Modifier.fillMaxSize(), trip, expense, {}, { saved = it }, {})
+                TravelCalcScreen(trip.copy(expenses = listOf(expense)), { saved = it.expenses.single() }, {})
             }
         }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("expense-test"))
+        compose.onNodeWithText("Чек").performClick()
         val title = compose.onNodeWithTag("expenseTitle")
         val originalHeight = title.fetchSemanticsNode().size.height
         val text = "Билеты\nна автобус\nи экскурсия\nдля группы"

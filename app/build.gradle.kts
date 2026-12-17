@@ -38,6 +38,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.navigation.compose)
     implementation(libs.timber)
     implementation(libs.androidx.splashscreen)
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")

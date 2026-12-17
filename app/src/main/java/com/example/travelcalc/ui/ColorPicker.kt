@@ -16,8 +16,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.travelcalc.ui.theme.TravelCalcTheme
 
 private fun spectrum(value: Float) = Brush.horizontalGradient(
@@ -48,8 +46,7 @@ internal fun ExpenseSwatch(color: Color?, checked: Boolean) {
 }
 
 @Composable
-internal fun ExpenseColors(selected: Int, custom: Int?, choose: (Int) -> Unit, confirmCustom: (Int) -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
+internal fun ExpenseColors(selected: Int, custom: Int?, choose: (Int) -> Unit, openPalette: (Int) -> Unit) {
     Text("Цветовая метка", style = MaterialTheme.typography.titleMedium)
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         val customSelected = selected == custom && presets.none { it.first.toArgb() == selected }
@@ -68,27 +65,15 @@ internal fun ExpenseColors(selected: Int, custom: Int?, choose: (Int) -> Unit, c
                 contentDescription = "Свой цвет"
                 this.selected = customSelected
             }.combinedClickable(
-                onClick = { if (custom == null) open = true else choose(custom) },
+                onClick = { if (custom == null) openPalette(selected) else choose(custom) },
                 onLongClickLabel = "Открыть палитру",
-                onLongClick = { open = true },
+                onLongClick = { openPalette(custom ?: selected) },
             ),
             contentAlignment = Alignment.Center,
         ) { ExpenseSwatch(custom?.let { Color(it) }, customSelected) }
     }
     Text("Удерживайте последний квадрат, чтобы настроить цвет.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (open) {
-        Dialog(onDismissRequest = { open = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) {
-                Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-                    ColorPicker(Color(custom ?: selected), onConfirm = {
-                        confirmCustom(it.toArgb())
-                        open = false
-                    }, onCancel = { open = false })
-                }
-            }
-        }
-    }
 }
 
 @Composable

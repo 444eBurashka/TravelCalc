@@ -3,7 +3,6 @@ package com.example.travelcalc.ui
 import android.content.Intent
 import androidx.compose.ui.graphics.Color
 import com.example.travelcalc.travelDate
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +23,6 @@ import java.util.Currency
 import java.util.Locale
 import java.util.UUID
 
-private const val NewExpense = "new"
 
 @Composable
 internal fun TripsScreen(loadedTrips: Result<List<Trip>>, save: (List<Trip>) -> Unit, change: (Appearance) -> Unit) {
@@ -123,80 +121,20 @@ internal fun TripsScreen(loadedTrips: Result<List<Trip>>, save: (List<Trip>) -> 
 }
 
 @Composable
-private fun TravelCalcScreen(trip: Trip, update: (Trip) -> Unit, openTrips: () -> Unit) {
-    var page by rememberSaveable { mutableStateOf("trip") }
-    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val result = remember(trip) { SettlementCalculator.calculate(trip) }
-    val editor = editingId
-
-    BackHandler {
-        when {
-            editor != null -> editingId = null
-            page != "trip" -> page = "trip"
-            else -> openTrips()
-        }
-    }
-
-    Scaffold(
-        bottomBar = {
-            if (editor == null && page != "settings") {
-                NavigationBar {
-                    NavigationBarItem(page == "trip", { page = "trip" }, { TravelIcon("trip") }, label = { Text("Поездка") })
-                    NavigationBarItem(page == "budget", { page = "budget" }, { TravelIcon("budget") }, label = { Text("Бюджет") })
-                    NavigationBarItem(page == "balance", { page = "balance" }, { TravelIcon("balance") }, label = { Text("Расчёт") })
-                }
-            }
-        },
-    ) { padding ->
-        val content = Modifier.fillMaxSize().padding(padding)
-        when {
-            editor != null -> key(editor) {
-                val expense = trip.expenses.find { it.id.value == editor }
-                ExpenseEditor(
-                    content, trip, expense,
-                    close = { editingId = null },
-                    save = { saved ->
-                        val expenses = if (expense == null) trip.expenses + saved
-                            else trip.expenses.map { if (it.id == saved.id) saved else it }
-                        update(trip.copy(expenses = expenses))
-                        editingId = null
-                    },
-                    delete = {
-                        update(trip.copy(
-                            expenses = trip.expenses.filterNot { it.id == expense?.id },
-                            budget = trip.budget.map { item ->
-                                if (expense != null && item.outcome == BudgetOutcome.Paid(expense.id)) {
-                                    item.copy(outcome = BudgetOutcome.Planned)
-                                } else item
-                            },
-                        ))
-                        editingId = null
-                    },
-                )
-            }
-            page == "budget" -> BudgetScreen(content, trip, update)
-            page == "balance" -> BalanceScreen(content, trip, result) { page = "settings" }
-            page == "settings" -> TripSettings(content, trip, update) { page = "trip" }
-            page == "analytics" -> Analytics(content, trip) { page = "trip" }
-            else -> TripScreen(content, trip, openTrips, { page = "settings" }, { page = "analytics" },
-                add = { expense -> update(trip.copy(expenses = trip.expenses + expense)) },
-                edit = { editingId = it })
-        }
-    }
-}
-
-@Composable
-private fun TripScreen(
+internal fun TripScreen(
     modifier: Modifier,
     trip: Trip,
     openTrips: () -> Unit,
     settings: () -> Unit,
     analytics: () -> Unit,
     add: (Expense) -> Unit,
-    edit: (String) -> Unit,
+    edit: (String?) -> Unit,
+    delete: (ExpenseId) -> Unit,
 ) {
     val totals = remember(trip) { BudgetCalculator.totals(BudgetCalculator.rows(trip)) }
     val names = trip.participants.associate { it.id to it.name }
+    var revealed by remember { mutableStateOf<String?>(null) }
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
     val days = remember(trip.expenses) {
         trip.expenses.asReversed().sortedByDescending { it.date }.groupBy { it.date }
     }
@@ -216,7 +154,7 @@ private fun TripScreen(
             Spacer(Modifier.height(12.dp))
             val empty = trip.participants.isEmpty()
             Button(
-                onClick = { if (empty) settings() else edit(NewExpense) },
+                onClick = { if (empty) settings() else edit(null) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) { Text(if (empty) "Добавить участников" else "+  Добавить расход") }
         }
@@ -240,16 +178,42 @@ private fun TripScreen(
                     expense.paymentMethod.takeUnless { it == PaymentMethod.UNSPECIFIED }?.displayName,
                     if (expense.reviewed) "Проверен" else null,
                 ).joinToString(" · ")
-                LedgerRow(expense.title, caption, expense.cost.label(), Color(expense.labelArgb), expense.reviewed) {
-                    edit(expense.id.value)
+                val id = expense.id.value
+                SwipeExpense(
+                    id = id,
+                    expanded = revealed == id,
+                    reveal = { revealed = if (it) id else null },
+                    requestDelete = { pending = id },
+                ) {
+                    LedgerRow(expense.title, caption, expense.cost.label(), Color(expense.labelArgb), expense.reviewed) {
+                        if (revealed == null) edit(id) else revealed = null
+                    }
                 }
             }
         }
     }
+    trip.expenses.find { it.id.value == pending }?.let { expense ->
+        fun dismiss() {
+            pending = null
+            revealed = null
+        }
+        AlertDialog(
+            onDismissRequest = ::dismiss,
+            title = { Text("Удалить расход?") },
+            text = { Text(expense.title) },
+            confirmButton = {
+                TextButton({
+                    dismiss()
+                    delete(expense.id)
+                }) { Text("Да, удалить") }
+            },
+            dismissButton = { TextButton(::dismiss) { Text("Отмена") } },
+        )
+    }
 }
 
 @Composable
-private fun TripSettings(modifier: Modifier, trip: Trip, update: (Trip) -> Unit, close: () -> Unit) {
+internal fun TripSettings(modifier: Modifier, trip: Trip, update: (Trip) -> Unit, close: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(trip.name) }
     var participant by rememberSaveable { mutableStateOf("") }
     var currencyCode by rememberSaveable { mutableStateOf("") }
@@ -329,11 +293,21 @@ internal fun ExpenseEditor(
     close: () -> Unit,
     save: (Expense) -> Unit,
     delete: () -> Unit,
+    openPalette: (Int) -> Unit,
+    pickedColor: Int?,
+    consumeColor: () -> Unit,
 ) {
     var reviewed by rememberSaveable { mutableStateOf(expense?.reviewed ?: false) }
     var method by rememberSaveable { mutableStateOf(expense?.paymentMethod ?: PaymentMethod.UNSPECIFIED) }
     var label by rememberSaveable { mutableIntStateOf(expense?.labelArgb ?: -1) }
     var custom by rememberSaveable { mutableStateOf(expense?.customArgb) }
+    LaunchedEffect(pickedColor) {
+        if (pickedColor != null) {
+            label = pickedColor
+            custom = pickedColor
+            consumeColor()
+        }
+    }
     val previousSplit = expense?.split
     val plan = trip.budget.find { (it.outcome as? BudgetOutcome.Paid)?.expenseId == expense?.id && expense != null }
     var category by rememberSaveable { mutableStateOf(expense?.category.orEmpty()) }
@@ -407,10 +381,7 @@ internal fun ExpenseEditor(
             }
             item { ExpenseTitle(title, { title = it }, reviewed) { reviewed = it } }
             item {
-                ExpenseColors(label, custom, { label = it }) {
-                    custom = it
-                    label = it
-                }
+                ExpenseColors(label, custom, { label = it }, openPalette)
             }
             item { PaymentChoices(method) { method = it } }
             item {
@@ -484,7 +455,7 @@ internal fun ExpenseEditor(
 }
 
 @Composable
-private fun BalanceScreen(modifier: Modifier, trip: Trip, result: Settlement, openTrip: () -> Unit) {
+internal fun BalanceScreen(modifier: Modifier, trip: Trip, result: Settlement, openTrip: () -> Unit) {
     val context = LocalContext.current
     var details by rememberSaveable { mutableStateOf(false) }
     val names = trip.participants.associate { it.id to it.name }
