@@ -141,11 +141,19 @@ internal fun Initial(name: String) {
 }
 
 @Composable
-internal fun LedgerRow(title: String, caption: String, amount: String, onClick: (() -> Unit)? = null) {
+internal fun LedgerRow(
+    title: String,
+    caption: String,
+    amount: String,
+    label: Color? = null,
+    reviewed: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
     val body: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Initial(title)
+            if (label == null) Initial(title)
+            else ExpenseSwatch(label, reviewed)
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(caption, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -155,7 +163,13 @@ internal fun LedgerRow(title: String, caption: String, amount: String, onClick: 
         }
     }
     if (onClick == null) Surface(shape = MaterialTheme.shapes.medium, content = body)
-    else Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, content = body)
+    else Surface(
+        onClick = onClick,
+        color = if (reviewed) reviewedBackground() else MaterialTheme.colorScheme.surface,
+        contentColor = if (reviewed) reviewedText() else MaterialTheme.colorScheme.onSurface,
+        shape = MaterialTheme.shapes.medium,
+        content = body,
+    )
 }
 
 @Composable
@@ -164,7 +178,7 @@ internal fun TripTile(trip: Trip, open: () -> Unit) {
     val amount = if (total.missingRateCount > 0) "Нужен курс"
         else total.actual.formatted(trip.settlementCurrency.currencyCode)
     LedgerRow(trip.name.ifBlank { "Без названия" },
-        "Участников: ${trip.participants.size} · Трат: ${trip.expenses.size}", amount, open)
+        "Участников: ${trip.participants.size} · Трат: ${trip.expenses.size}", amount, onClick = open)
 }
 
 @Preview(widthDp = 360)

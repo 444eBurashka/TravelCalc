@@ -1,6 +1,7 @@
 package com.example.travelcalc.ui
 
 import android.content.Intent
+import androidx.compose.ui.graphics.Color
 import com.example.travelcalc.travelDate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
@@ -234,7 +235,12 @@ private fun TripScreen(
         days.forEach { (day, expenses) ->
             item { Text(day.format(travelDate), style = MaterialTheme.typography.titleMedium) }
             items(expenses, key = { it.id.value }) { expense ->
-                LedgerRow(expense.title, names.getValue(expense.paidBy), expense.cost.label()) {
+                val caption = listOfNotNull(
+                    names.getValue(expense.paidBy),
+                    expense.paymentMethod.takeUnless { it == PaymentMethod.UNSPECIFIED }?.displayName,
+                    if (expense.reviewed) "Проверен" else null,
+                ).joinToString(" · ")
+                LedgerRow(expense.title, caption, expense.cost.label(), Color(expense.labelArgb), expense.reviewed) {
                     edit(expense.id.value)
                 }
             }
@@ -316,7 +322,7 @@ private fun TripSettings(modifier: Modifier, trip: Trip, update: (Trip) -> Unit,
 }
 
 @Composable
-private fun ExpenseEditor(
+internal fun ExpenseEditor(
     modifier: Modifier,
     trip: Trip,
     expense: Expense?,
@@ -324,6 +330,10 @@ private fun ExpenseEditor(
     save: (Expense) -> Unit,
     delete: () -> Unit,
 ) {
+    var reviewed by rememberSaveable { mutableStateOf(expense?.reviewed ?: false) }
+    var method by rememberSaveable { mutableStateOf(expense?.paymentMethod ?: PaymentMethod.UNSPECIFIED) }
+    var label by rememberSaveable { mutableIntStateOf(expense?.labelArgb ?: -1) }
+    var custom by rememberSaveable { mutableStateOf(expense?.customArgb) }
     val previousSplit = expense?.split
     val plan = trip.budget.find { (it.outcome as? BudgetOutcome.Paid)?.expenseId == expense?.id && expense != null }
     var category by rememberSaveable { mutableStateOf(expense?.category.orEmpty()) }
@@ -385,74 +395,81 @@ private fun ExpenseEditor(
             ExpenseSplit.Equal(selected.map(::ParticipantId).toSet())
         }
         save(Expense(expense?.id ?: ExpenseId(UUID.randomUUID().toString()), title.trim(), date,
-            Money(amount, currency), ParticipantId(payer), split, category.trim(), stage.trim()))
+            Money(amount, currency), ParticipantId(payer), split, category.trim(), stage.trim(),
+            reviewed = reviewed, paymentMethod = method, labelArgb = label, customArgb = custom))
     }
 
-    FormList(modifier) {
-        item {
-            TextButton(close) { Text("← К поездке") }
-            Heading(if (expense == null) "Новый расход" else "Изменить расход")
-            Field(title, { title = it }, "Название")
-            if (plan?.category.isNullOrBlank()) Field(category, { category = it }, "Категория")
-            else Text("Категория из бюджета · ${plan?.category}")
-            if (plan?.stage.isNullOrBlank()) Field(stage, { stage = it }, "Этап поездки")
-            else Text("Этап из бюджета · ${plan?.stage}")
-            Field(day, { day = it }, "Дата · ДД.ММ.ГГГГ")
-            val context = LocalContext.current
-            TextButton({
-                val initial = runCatching { LocalDate.parse(day.trim(), travelDate) }.getOrDefault(LocalDate.now())
-                android.app.DatePickerDialog(context, { _, year, month, date ->
-                    day = LocalDate.of(year, month + 1, date).format(travelDate)
-                }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
-            }) { Text("Выбрать в календаре") }
-            Field(amountText, { amountText = it }, "Сумма", decimal = true)
-            Field(currencyCode, { currencyCode = it.uppercase(Locale.ROOT) }, "Код валюты")
-            val currency = parseCurrency(currencyCode)
-            if (currency != null) {
-                ReceiptScan(trip.participants, currency.defaultFractionDigits) { total, shares ->
-                    amountText = total
-                    if (title.isBlank()) title = "Чек"
-                    if (shares.isNotEmpty()) {
-                        exact = true
-                        selected = ArrayList(shares.keys)
-                        shareTexts = ArrayList(trip.participants.map { shares[it.id.value]?.toPlainString().orEmpty() })
-                    }
-                    error = null
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
+        FormList(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+            item {
+                TextButton(close) { Text("← К поездке") }
+                Heading(if (expense == null) "Новый расход" else "Изменить расход")
+            }
+            item { ExpenseTitle(title, { title = it }, reviewed) { reviewed = it } }
+            item {
+                ExpenseColors(label, custom, { label = it }) {
+                    custom = it
+                    label = it
                 }
             }
-            if (currency != null && currency != trip.settlementCurrency && currency !in trip.rates) {
-                Text("Курс можно добавить в настройках поездки после сохранения расхода.")
+            item { PaymentChoices(method) { method = it } }
+            item {
+                if (plan?.category.isNullOrBlank()) Field(category, { category = it }, "Категория")
+                else Text("Категория из бюджета · ${plan?.category}")
+                if (plan?.stage.isNullOrBlank()) Field(stage, { stage = it }, "Этап поездки")
+                else Text("Этап из бюджета · ${plan?.stage}")
             }
-        }
-        item { Heading("Кто заплатил") }
-        items(trip.participants, key = { "payer-${it.id.value}" }) { person ->
-            Choice(person.name, payer == person.id.value) { payer = person.id.value }
-        }
-        item {
-            Heading("За кого заплатили")
-            TextButton({ selected = ArrayList(trip.participants.map { it.id.value }) }) { Text("Выбрать всех") }
-            Choice("Поровну", !exact) { exact = false }
-            Choice("Точными суммами", exact) { exact = true }
-        }
-        items(trip.participants.indices.toList(), key = { "share-$it" }) { index ->
-            val person = trip.participants[index]
-            val id = person.id.value
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(id in selected, { checked ->
-                    selected = ArrayList(if (checked) selected + id else selected - id)
-                })
-                Text(person.name)
+            item { ExpenseDate(day) { day = it } }
+            item {
+                Field(amountText, { amountText = it }, "Сумма", decimal = true)
+                Field(currencyCode, { currencyCode = it.uppercase(Locale.ROOT) }, "Код валюты")
+                val currency = parseCurrency(currencyCode)
+                if (currency != null) {
+                    ReceiptScan(trip.participants, currency.defaultFractionDigits) { total, shares ->
+                        amountText = total
+                        if (title.isBlank()) title = "Чек"
+                        if (shares.isNotEmpty()) {
+                            exact = true
+                            selected = ArrayList(shares.keys)
+                            shareTexts = ArrayList(trip.participants.map { shares[it.id.value]?.toPlainString().orEmpty() })
+                        }
+                        error = null
+                    }
+                }
+                if (currency != null && currency != trip.settlementCurrency && currency !in trip.rates) {
+                    Text("Курс можно добавить в настройках поездки после сохранения расхода.")
+                }
             }
-            if (exact && id in selected) {
-                Field(shareTexts[index], { value ->
-                    shareTexts = ArrayList(shareTexts).apply { set(index, value) }
-                }, "Доля · ${person.name}", decimal = true)
+            item { Heading("Кто заплатил") }
+            items(trip.participants, key = { "payer-${it.id.value}" }) { person ->
+                Choice(person.name, payer == person.id.value) { payer = person.id.value }
             }
-        }
-        item {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(::submit, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Сохранить расход") }
-            if (expense != null) TextButton({ confirmDelete = true }) { Text("Удалить расход") }
+            item {
+                Heading("За кого заплатили")
+                TextButton({ selected = ArrayList(trip.participants.map { it.id.value }) }) { Text("Выбрать всех") }
+                Choice("Поровну", !exact) { exact = false }
+                Choice("Точными суммами", exact) { exact = true }
+            }
+            items(trip.participants.indices.toList(), key = { "share-$it" }) { index ->
+                val person = trip.participants[index]
+                val id = person.id.value
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(id in selected, { checked ->
+                        selected = ArrayList(if (checked) selected + id else selected - id)
+                    })
+                    Text(person.name)
+                }
+                if (exact && id in selected) {
+                    Field(shareTexts[index], { value ->
+                        shareTexts = ArrayList(shareTexts).apply { set(index, value) }
+                    }, "Доля · ${person.name}", decimal = true)
+                }
+            }
+            item {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(::submit, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Сохранить расход") }
+                if (expense != null) TextButton({ confirmDelete = true }) { Text("Удалить расход") }
+            }
         }
     }
     if (confirmDelete) {

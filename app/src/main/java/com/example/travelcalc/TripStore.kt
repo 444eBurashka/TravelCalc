@@ -70,6 +70,11 @@ internal class TripStore(context: Context) {
                     ParticipantId(entry.getString("payer")),
                     split,
                     entry.optString("category"), entry.optString("stage"),
+                    reviewed = entry.optBoolean("reviewed"),
+                    paymentMethod = PaymentMethod.entries.find { it.name == entry.optString("paymentMethod") }
+                        ?: PaymentMethod.UNSPECIFIED,
+                    labelArgb = entry.optInt("labelArgb", -1),
+                    customArgb = if (entry.isNull("customArgb")) null else entry.getInt("customArgb"),
                 )
             },
             json.optJSONArray("budget")?.objects().orEmpty().map { entry ->
@@ -108,6 +113,10 @@ internal class TripStore(context: Context) {
                 .put("date", expense.date.toString())
                 .put("amount", expense.cost.amount.toPlainString())
                 .put("currency", expense.cost.currency.currencyCode)
+                .put("reviewed", expense.reviewed)
+                .put("paymentMethod", expense.paymentMethod.name)
+                .put("labelArgb", expense.labelArgb)
+                .put("customArgb", expense.customArgb)
                 .put("payer", expense.paidBy.value)
                 .put("equal", expense.split is ExpenseSplit.Equal)
                 .put("shares", JSONArray(shares))

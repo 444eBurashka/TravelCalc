@@ -29,6 +29,8 @@ sealed interface ExpenseSplit {
     data class Exact(val amounts: Map<ParticipantId, BigDecimal>) : ExpenseSplit
 }
 
+enum class PaymentMethod { UNSPECIFIED, CARD, CASH }
+
 data class Expense(
     val id: ExpenseId,
     val title: String,
@@ -38,6 +40,10 @@ data class Expense(
     val split: ExpenseSplit,
     val category: String = "",
     val stage: String = "",
+    val reviewed: Boolean = false,
+    val paymentMethod: PaymentMethod = PaymentMethod.UNSPECIFIED,
+    val labelArgb: Int = -1,
+    val customArgb: Int? = null,
 ) {
     init {
         require(cost.amount.signum() > 0) { "A paid expense must have a positive amount" }
