@@ -44,6 +44,7 @@ data class Expense(
     val paymentMethod: PaymentMethod = PaymentMethod.UNSPECIFIED,
     val labelArgb: Int = -1,
     val customArgb: Int? = null,
+    val place: Place? = null,
 ) {
     init {
         require(cost.amount.signum() > 0) { "A paid expense must have a positive amount" }
@@ -60,6 +61,7 @@ data class Trip(
     val expenses: List<Expense> = emptyList(),
     val budget: List<BudgetItem> = emptyList(),
     val archived: Boolean = false,
+    val stops: List<Place> = emptyList(),
 ) {
     init {
         require(settlementCurrency.defaultFractionDigits >= 0)

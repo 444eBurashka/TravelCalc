@@ -20,6 +20,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.util.UUID
+import java.util.Currency
 
 @Composable
 internal fun ExportButton(trip: Trip) {
@@ -118,10 +119,12 @@ internal fun QuickExpense(trip: Trip, add: (Expense) -> Unit) {
     var payer by rememberSaveable { mutableStateOf(last?.paidBy?.value ?: trip.participants.first().id.value) }
     var amount by rememberSaveable { mutableStateOf("") }
     var title by rememberSaveable { mutableStateOf("") }
-    val currencies = listOf(trip.settlementCurrency) + trip.rates.keys
-    var code by rememberSaveable { mutableStateOf(last?.cost?.currency?.takeIf { it in currencies }?.currencyCode
+    var place by rememberSaveable { mutableStateOf(last?.place) }
+    val currencies = (listOfNotNull(trip.settlementCurrency, place?.currency, last?.cost?.currency) +
+        trip.rates.keys).distinct()
+    var code by rememberSaveable { mutableStateOf(place?.currency?.currencyCode ?: last?.cost?.currency?.currencyCode
         ?: trip.settlementCurrency.currencyCode) }
-    val currency = currencies.first { it.currencyCode == code }
+    val currency = Currency.getInstance(code)
     val value = parseAmount(amount)
     AlertDialog(
         onDismissRequest = { visible = false },
@@ -130,6 +133,10 @@ internal fun QuickExpense(trip: Trip, add: (Expense) -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Field(amount, { amount = it }, "Сумма · $code", true)
                 Field(title, { title = it }, "Название, если нужно")
+                ExpenseLocation(trip, place) { next ->
+                    place = next
+                    code = (next?.currency ?: trip.settlementCurrency).currencyCode
+                }
                 if (currencies.size > 1) {
                     currencies.forEach { unit ->
                         Choice(unit.currencyCode, currency == unit) { code = unit.currencyCode }
@@ -147,7 +154,7 @@ internal fun QuickExpense(trip: Trip, add: (Expense) -> Unit) {
                     visible = false
                     add(Expense(ExpenseId(UUID.randomUUID().toString()), title.trim().ifBlank { "Расход" },
                         LocalDate.now(), Money(value, currency), ParticipantId(payer),
-                        ExpenseSplit.Equal(trip.participants.map { it.id }.toSet())))
+                        ExpenseSplit.Equal(trip.participants.map { it.id }.toSet()), place = place))
                 }
             }, enabled = value != null && value.signum() > 0 && value.stripTrailingZeros().scale() <= currency.defaultFractionDigits) {
                 Text("Сохранить")

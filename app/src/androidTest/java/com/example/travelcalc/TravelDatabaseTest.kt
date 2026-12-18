@@ -59,7 +59,8 @@ class TravelDatabaseTest {
         try {
             val store = TripStore(db, prefs, prefs)
             val trip = store.load().single()
-            assertEquals(2, db.openHelper.readableDatabase.version)
+            assertEquals(3, db.openHelper.readableDatabase.version)
+            assertTrue(trip.stops.isEmpty())
             assertTrue(trip.archived)
             assertEquals(Palette.SEA, store.appearance().palette)
             assertEquals(dates, trip.expenses.map { it.date.toString() })
@@ -84,7 +85,9 @@ class TravelDatabaseTest {
         val original = JSONArray().put(json).toString()
         prefs.edit().putString("trips", original).commit()
         val expected = TripRows.legacy(original, null).single()
-        val modified = expected.copy(expenses = listOf(expected.expenses.single().copy(date = LocalDate.of(2026, 10, 8))))
+        val city = Place("1", "Белград", "RS", 44.8, 20.45)
+        val modified = expected.copy(stops = listOf(city), expenses = listOf(
+            expected.expenses.single().copy(date = LocalDate.of(2026, 10, 8), place = city)))
         val db = TravelDatabase.open(context, name)
         try {
             val store = TripStore(db, prefs, prefs)

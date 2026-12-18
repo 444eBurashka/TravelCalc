@@ -17,6 +17,7 @@ internal data class TripRow(
     val people: String,
     val rates: String,
     val budget: String,
+    @ColumnInfo(defaultValue = "'[]'") val stops: String = "[]",
 )
 
 @Entity(
@@ -86,15 +87,21 @@ internal interface TravelDao {
     suspend fun nextPosition(): Int
 }
 
-@Database(entities = [TripRow::class, ExpenseRow::class, SettingsRow::class], version = 2, exportSchema = true)
+@Database(entities = [TripRow::class, ExpenseRow::class, SettingsRow::class], version = 3, exportSchema = true)
 internal abstract class TravelDatabase : RoomDatabase() {
     abstract fun dao(): TravelDao
 
     companion object {
         fun open(context: Context, name: String = "travelcalc.db"): TravelDatabase =
             Room.databaseBuilder(context.applicationContext, TravelDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN stops TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

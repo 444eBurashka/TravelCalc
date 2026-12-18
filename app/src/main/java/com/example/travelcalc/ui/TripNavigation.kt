@@ -48,9 +48,10 @@ internal fun TravelCalcScreen(trip: Trip, update: (Trip) -> Unit, openTrips: () 
     BackHandler(enabled = route == Expenses) { openTrips() }
     Scaffold(
         bottomBar = {
-            if (route == Expenses || route == "budget" || route == "balance") {
+            if (route == Expenses || route == "budget" || route == "balance" || route == "map") {
                 NavigationBar {
                     NavigationBarItem(route == Expenses, { selectTab(Expenses) }, { TravelIcon("trip") }, label = { Text("Поездка") })
+                    NavigationBarItem(route == "map", { selectTab("map") }, { TravelIcon("map") }, label = { Text("Карта") })
                     NavigationBarItem(route == "budget", { selectTab("budget") }, { TravelIcon("budget") }, label = { Text("Бюджет") })
                     NavigationBarItem(route == "balance", { selectTab("balance") }, { TravelIcon("balance") }, label = { Text("Расчёт") })
                 }
@@ -125,6 +126,9 @@ internal fun TravelCalcScreen(trip: Trip, update: (Trip) -> Unit, openTrips: () 
                         )
                     }
                 }
+            }
+            composable("map") {
+                MapScreen(content, trip, update) { id -> navigate("expense?expenseId=${Uri.encode(id)}") }
             }
             composable("budget") { BudgetScreen(content, trip, update) }
             composable("balance") {

@@ -7,10 +7,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object TripRows {
+    private fun Place.json() = JSONObject().put("id", id).put("city", city)
+        .put("country", country).put("lat", latitude).put("lon", longitude)
+
+    private fun JSONObject.place() = Place(getString("id"), getString("city"),
+        getString("country"), getDouble("lat"), getDouble("lon"))
+
     fun fromDomain(value: Trip, position: Int): TripWithExpenses {
         val json = encode(value)
         val trip = TripRow(value.id.value, position, value.name, value.settlementCurrency.currencyCode,
-            value.archived, json.getString("people"), json.getString("rates"), json.getString("budget"))
+            value.archived, json.getString("people"), json.getString("rates"), json.getString("budget"),
+            JSONArray(value.stops.map { it.json() }).toString())
         val entries = json.getJSONArray("expenses")
         val expenses = value.expenses.mapIndexed { index, expense ->
             val details = entries.getJSONObject(index)
@@ -33,6 +40,7 @@ internal object TripRows {
             .put("currency", trip.currency).put("archived", trip.archived)
             .put("people", JSONArray(trip.people)).put("rates", JSONObject(trip.rates))
             .put("budget", JSONArray(trip.budget)).put("expenses", expenses))
+            .copy(stops = JSONArray(trip.stops).objects().map { it.place() })
     }
 
     fun legacy(collection: String?, single: String?): List<Trip> = when {
@@ -70,6 +78,7 @@ internal object TripRows {
                     ParticipantId(entry.getString("payer")),
                     split,
                     entry.optString("category"), entry.optString("stage"),
+                    place = entry.optJSONObject("place")?.place(),
                     reviewed = entry.optBoolean("reviewed"),
                     paymentMethod = PaymentMethod.entries.find { it.name == entry.optString("paymentMethod") }
                         ?: PaymentMethod.UNSPECIFIED,
@@ -113,6 +122,7 @@ internal object TripRows {
                 .put("date", expense.date.toString())
                 .put("amount", expense.cost.amount.toPlainString())
                 .put("currency", expense.cost.currency.currencyCode)
+                .put("place", expense.place?.json())
                 .put("reviewed", expense.reviewed)
                 .put("paymentMethod", expense.paymentMethod.name)
                 .put("labelArgb", expense.labelArgb)

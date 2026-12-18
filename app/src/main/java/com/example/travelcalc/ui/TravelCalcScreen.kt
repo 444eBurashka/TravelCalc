@@ -180,6 +180,7 @@ internal fun TripScreen(
             items(expenses, key = { it.id.value }) { expense ->
                 val caption = listOfNotNull(
                     names.getValue(expense.paidBy),
+                    expense.place?.city,
                     expense.paymentMethod.takeUnless { it == PaymentMethod.UNSPECIFIED }?.displayName,
                     if (expense.reviewed) "Проверен" else null,
                 ).joinToString(" · ")
@@ -319,9 +320,12 @@ internal fun ExpenseEditor(
     var stage by rememberSaveable { mutableStateOf(expense?.stage.orEmpty()) }
     var title by rememberSaveable { mutableStateOf(expense?.title.orEmpty()) }
     var day by rememberSaveable { mutableStateOf((expense?.date ?: LocalDate.now()).format(travelDate)) }
+    var place by rememberSaveable {
+        mutableStateOf(if (expense == null) trip.expenses.lastOrNull()?.place else expense.place)
+    }
     var amountText by rememberSaveable { mutableStateOf(expense?.cost?.amount?.toPlainString().orEmpty()) }
     var currencyCode by rememberSaveable {
-        mutableStateOf((expense?.cost?.currency ?: trip.settlementCurrency).currencyCode)
+        mutableStateOf((expense?.cost?.currency ?: place?.currency ?: trip.settlementCurrency).currencyCode)
     }
     var payer by rememberSaveable { mutableStateOf(expense?.paidBy?.value ?: trip.participants.first().id.value) }
     var exact by rememberSaveable { mutableStateOf(previousSplit is ExpenseSplit.Exact) }
@@ -375,7 +379,7 @@ internal fun ExpenseEditor(
         }
         save(Expense(expense?.id ?: ExpenseId(UUID.randomUUID().toString()), title.trim(), date,
             Money(amount, currency), ParticipantId(payer), split, category.trim(), stage.trim(),
-            reviewed = reviewed, paymentMethod = method, labelArgb = label, customArgb = custom))
+            reviewed = reviewed, paymentMethod = method, labelArgb = label, customArgb = custom, place = place))
     }
 
     Box(modifier, contentAlignment = Alignment.TopCenter) {
@@ -394,6 +398,20 @@ internal fun ExpenseEditor(
                 else Text("Категория из бюджета · ${plan?.category}")
                 if (plan?.stage.isNullOrBlank()) Field(stage, { stage = it }, "Этап поездки")
                 else Text("Этап из бюджета · ${plan?.stage}")
+            }
+            item {
+                ExpenseLocation(trip, place) { next ->
+                    place = next
+                    if (expense == null && amountText.isBlank()) {
+                        currencyCode = (next?.currency ?: trip.settlementCurrency).currencyCode
+                    }
+                }
+                val suggested = place?.currency
+                if (suggested != null && suggested.currencyCode != currencyCode) {
+                    TextButton({ currencyCode = suggested.currencyCode }) {
+                        Text("Использовать ${suggested.currencyCode}")
+                    }
+                }
             }
             item { ExpenseDate(day) { day = it } }
             item {

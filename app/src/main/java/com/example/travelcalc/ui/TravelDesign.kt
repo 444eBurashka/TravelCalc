@@ -112,6 +112,21 @@ internal fun TravelIcon(page: String) {
                         path.lineTo(x, 17f)
                     }
                 }
+                "map" -> {
+                    path.moveTo(2f, 6f)
+                    path.lineTo(9f, 3f)
+                    path.lineTo(15f, 6f)
+                    path.lineTo(22f, 3f)
+                    path.lineTo(22f, 18f)
+                    path.lineTo(15f, 21f)
+                    path.lineTo(9f, 18f)
+                    path.lineTo(2f, 21f)
+                    path.close()
+                    path.moveTo(9f, 3f)
+                    path.lineTo(9f, 18f)
+                    path.moveTo(15f, 6f)
+                    path.lineTo(15f, 21f)
+                }
                 "budget" -> {
                     for ((x, y) in listOf(5f to 14f, 12f to 5f, 19f to 9f)) {
                         drawLine(tint, Offset(x, y), Offset(x, 20f), 4f, StrokeCap.Round)
