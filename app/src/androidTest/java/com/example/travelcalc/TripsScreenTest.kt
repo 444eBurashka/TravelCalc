@@ -22,7 +22,8 @@ class TripsScreenTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val key = "test-${UUID.randomUUID()}"
         val prefs = context.getSharedPreferences(key, Context.MODE_PRIVATE)
-        val store = TripStore(prefs, prefs)
+        val db = TravelDatabase.open(context, key)
+        val store = TripStore(db, prefs, prefs)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val repository = TripsRepository(store, DemoBackend(0), scope)
         val service = TripsService(repository, context.contentResolver, Dispatchers.IO)
@@ -47,11 +48,13 @@ class TripsScreenTest {
             clickInList("Архив")
             clickInList("Вернуть в активные")
             compose.waitUntil(5000) { !controller.state.value.dirty }
-            val saved = runBlocking { TripStore(prefs, prefs).load().single() }
+            val saved = runBlocking { TripStore(db, prefs, prefs).load().single() }
             assertEquals("Урал", saved.name)
             assertFalse(saved.archived)
         } finally {
             scope.cancel()
+            db.close()
+            context.deleteDatabase(key)
             context.deleteSharedPreferences(key)
         }
     }

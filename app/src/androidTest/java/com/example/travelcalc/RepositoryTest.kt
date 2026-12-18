@@ -26,7 +26,8 @@ class RepositoryTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val key = "test-${UUID.randomUUID()}"
         val prefs = context.getSharedPreferences(key, Context.MODE_PRIVATE)
-        val store = TripStore(prefs, prefs)
+        val db = TravelDatabase.open(context, key)
+        val store = TripStore(db, prefs, prefs)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val repository = TripsRepository(store, DemoBackend(failEvery = 2), scope)
         val service = TripsService(repository, context.contentResolver, Dispatchers.IO)
@@ -52,7 +53,7 @@ class RepositoryTest {
             compose.waitUntil(5000) { compose.onAllNodes(warning).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(warning).assertIsDisplayed()
             compose.onNodeWithText(updated.name).assertExists()
-            assertEquals(updated, runBlocking { TripStore(prefs, prefs).get(trip.id) })
+            assertEquals(updated, runBlocking { TripStore(db, prefs, prefs).get(trip.id) })
             scenario.recreate()
             attach()
             compose.waitForIdle()
@@ -67,6 +68,8 @@ class RepositoryTest {
             compose.onNodeWithText(updated.name).assertDoesNotExist()
         } finally {
             scope.cancel()
+            db.close()
+            context.deleteDatabase(key)
             context.deleteSharedPreferences(key)
         }
     }

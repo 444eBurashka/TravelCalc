@@ -17,6 +17,7 @@ import timber.log.Timber
 
 internal class AppGraph(app: Application) {
     private val storage = TripStore(
+        TravelDatabase.open(app),
         app.getSharedPreferences("travelcalc", Context.MODE_PRIVATE),
         app.getSharedPreferences("appearance", Context.MODE_PRIVATE),
     )
