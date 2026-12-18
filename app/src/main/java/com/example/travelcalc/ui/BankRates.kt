@@ -19,7 +19,11 @@ import java.util.Currency
 
 private data class Bulletin(val date: String, val rates: Map<Currency, BigDecimal>)
 
-private fun loadRates(base: Currency): Bulletin {
+private suspend fun loadRates(base: Currency): Bulletin = withContext(Dispatchers.IO) {
+    fetchRates(base)
+}
+
+private fun fetchRates(base: Currency): Bulletin {
     val connection = URL("https://www.cbr.ru/scripts/XML_daily.asp").openConnection() as HttpURLConnection
     connection.connectTimeout = 10000
     connection.readTimeout = 15000
@@ -69,7 +73,7 @@ internal fun BankRates(trip: Trip, update: (Trip) -> Unit) {
         error = null
         scope.launch {
             try {
-                bulletin = withContext(Dispatchers.IO) { loadRates(trip.settlementCurrency) }
+                bulletin = loadRates(trip.settlementCurrency)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

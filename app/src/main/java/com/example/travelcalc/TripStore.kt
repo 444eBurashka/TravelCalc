@@ -1,6 +1,10 @@
 package com.example.travelcalc
 
 import android.content.SharedPreferences
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.*
 import com.example.travelcalc.ui.Appearance
 import com.example.travelcalc.ui.DisplayMode
 import com.example.travelcalc.ui.Palette
@@ -15,7 +19,44 @@ internal class TripStore(
     private val preferences: SharedPreferences,
     private val legacyAppearance: SharedPreferences,
 ) {
-    fun appearance(): Appearance {
+    private val lock = Mutex()
+    private val snapshots = MutableStateFlow<List<Trip>?>(null)
+    val trips: Flow<List<Trip>> = snapshots.filterNotNull()
+
+    suspend fun load(): List<Trip> = withContext(Dispatchers.IO) {
+        lock.withLock { cached() }
+    }
+
+    private fun cached(): List<Trip> = snapshots.value ?: readTrips().also { snapshots.value = it }
+
+    suspend fun get(id: TripId): Trip? = load().find { it.id == id }
+
+    suspend fun save(trips: List<Trip>, appearance: Appearance): List<Trip> =
+        change(appearance) { trips.toList() }
+
+    suspend fun upsert(trip: Trip): List<Trip> = change(null) { before ->
+        if (before.any { it.id == trip.id }) before.map { if (it.id == trip.id) trip else it }
+        else before + trip
+    }
+
+    suspend fun delete(id: TripId): List<Trip> = change(null) { before -> before.filterNot { it.id == id } }
+
+    private suspend fun change(
+        appearance: Appearance?,
+        transform: (List<Trip>) -> List<Trip>,
+    ): List<Trip> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val previous = cached()
+            val next = transform(previous)
+            writeTrips(next, appearance ?: readAppearance())
+            snapshots.value = next
+            previous
+        }
+    }
+
+    suspend fun appearance(): Appearance = withContext(Dispatchers.IO) { readAppearance() }
+
+    private fun readAppearance(): Appearance {
         val prefs = if (preferences.contains("palette")) preferences else legacyAppearance
         return Appearance(
             Palette.entries.find { it.name == prefs.getString("palette", null) } ?: Palette.FOREST,
@@ -24,7 +65,7 @@ internal class TripStore(
         )
     }
 
-    fun load(): List<Trip> {
+    private fun readTrips(): List<Trip> {
         Timber.tag("TravelCalc").d("TripStore: loading")
         try {
             val collection = preferences.getString("trips", null)
@@ -42,7 +83,7 @@ internal class TripStore(
         }
     }
 
-    fun save(trips: List<Trip>, appearance: Appearance) {
+    private fun writeTrips(trips: List<Trip>, appearance: Appearance) {
         Timber.tag("TravelCalc").d("TripStore: saving %d trips", trips.size)
         try {
             val json = JSONArray(trips.map(::encode))

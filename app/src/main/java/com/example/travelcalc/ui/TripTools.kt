@@ -34,9 +34,7 @@ internal fun ExportButton(trip: Trip) {
             busy = true
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) {
-                        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { exportTrip(trip, it) }
-                    }
+                    exportTrip(trip, context.contentResolver, uri)
                     message = "Отчёт сохранён"
                 } catch (cancelled: CancellationException) {
                     throw cancelled

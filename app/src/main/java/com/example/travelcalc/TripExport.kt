@@ -9,7 +9,12 @@ import java.util.zip.ZipOutputStream
 
 private typealias Rows = List<List<Any?>>
 
-internal fun exportTrip(trip: Trip, output: OutputStream) {
+internal suspend fun exportTrip(trip: Trip, resolver: android.content.ContentResolver, uri: android.net.Uri) =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        requireNotNull(resolver.openOutputStream(uri, "wt")).use { exportTrip(trip, it) }
+    }
+
+private fun exportTrip(trip: Trip, output: OutputStream) {
     val names = trip.participants.associate { it.id to it.name }
     val plans = trip.budget.associateBy { (it.outcome as? BudgetOutcome.Paid)?.expenseId }
     val currency = trip.settlementCurrency.currencyCode

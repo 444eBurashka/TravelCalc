@@ -45,6 +45,7 @@ internal data class TripsState(
 )
 
 internal sealed interface TripAction {
+    data class CacheChanged(val trips: List<Trip>) : TripAction
     data object Load : TripAction
     data class Loaded(val generation: Long, val trips: List<Trip>, val appearance: Appearance) : TripAction
     data class LoadFailed(val generation: Long) : TripAction
@@ -92,6 +93,11 @@ internal fun reduceTrips(state: TripsState, action: TripAction): Transition {
     val unchanged = Transition(state)
     val book = state.importing
     return when (action) {
+        is TripAction.CacheChanged -> {
+            if (state.dirty || !state.ready || state.loading) return unchanged
+            val selected = state.selected?.takeIf { id -> action.trips.any { it.id == id } }
+            Transition(state.copy(trips = action.trips, selected = selected))
+        }
         TripAction.Load -> {
             if (state.dirty || book != null) return unchanged
             val next = state.copy(generation = state.generation + 1, loading = true, error = null)

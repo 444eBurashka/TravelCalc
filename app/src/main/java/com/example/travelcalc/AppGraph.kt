@@ -1,6 +1,10 @@
 package com.example.travelcalc
 
 import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -16,22 +20,42 @@ internal class AppGraph(app: Application) {
         app.getSharedPreferences("travelcalc", Context.MODE_PRIVATE),
         app.getSharedPreferences("appearance", Context.MODE_PRIVATE),
     )
-    private val service = TripsService(storage, app.contentResolver, Dispatchers.IO)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val controller = TripsController(scope, service::execute)
+    private val repository = TripsRepository(storage, DemoBackend(if (BuildConfig.DEBUG) 4 else 0), scope)
+    private val service = TripsService(repository, app.contentResolver, Dispatchers.IO)
+    private val controller = TripsController(scope, service::execute)
+    val factory = viewModelFactory {
+        initializer { TripsViewModel(controller, repository) }
+    }
+}
+
+internal class TripsViewModel(
+    private val controller: TripsController,
+    repository: TripsRepository,
+) : ViewModel() {
+    val state: StateFlow<TripsState> = controller.state
+    val events = repository.events
+
+    init {
+        viewModelScope.launch {
+            repository.trips.collect { dispatch(TripAction.CacheChanged(it)) }
+        }
+    }
+
+    fun dispatch(action: TripAction) = controller.dispatch(action)
 }
 
 internal class TripsService(
-    private val store: TripStore,
+    private val repository: TripsRepository,
     private val resolver: ContentResolver,
     private val io: CoroutineDispatcher,
 ) {
     suspend fun execute(command: TripCommand): TripAction = withContext(io) {
         try {
             when (command) {
-                is TripCommand.Read -> TripAction.Loaded(command.generation, store.load(), store.appearance())
+                is TripCommand.Read -> TripAction.Loaded(command.generation, repository.load(), repository.appearance())
                 is TripCommand.Write -> {
-                    store.save(command.trips, command.appearance)
+                    repository.saveAll(command.trips, command.appearance)
                     TripAction.Saved(command.revision)
                 }
                 is TripCommand.Preview -> {

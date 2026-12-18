@@ -23,8 +23,9 @@ class TripsScreenTest {
         val key = "test-${UUID.randomUUID()}"
         val prefs = context.getSharedPreferences(key, Context.MODE_PRIVATE)
         val store = TripStore(prefs, prefs)
-        val service = TripsService(store, context.contentResolver, Dispatchers.IO)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val repository = TripsRepository(store, DemoBackend(0), scope)
+        val service = TripsService(repository, context.contentResolver, Dispatchers.IO)
         try {
             val controller = TripsController(scope, service::execute)
             compose.setContent {
@@ -42,11 +43,11 @@ class TripsScreenTest {
             }
             clickInList("В архив")
             compose.waitUntil(5000) { !controller.state.value.dirty }
-            assertTrue(store.load().single().archived)
+            assertTrue(runBlocking { store.load().single().archived })
             clickInList("Архив")
             clickInList("Вернуть в активные")
             compose.waitUntil(5000) { !controller.state.value.dirty }
-            val saved = store.load().single()
+            val saved = runBlocking { TripStore(prefs, prefs).load().single() }
             assertEquals("Урал", saved.name)
             assertFalse(saved.archived)
         } finally {

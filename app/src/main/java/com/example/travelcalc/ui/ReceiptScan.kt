@@ -27,6 +27,9 @@ import java.math.BigDecimal
 private data class ReceiptLine(val name: String, val price: String, val people: Set<String>)
 private data class Scan(val text: String, val total: String, val lines: List<ReceiptLine>)
 
+private suspend fun scanReceipt(context: Context, uri: Uri, everyone: Set<String>): Scan =
+    withContext(Dispatchers.IO) { recognize(context, uri, everyone) }
+
 private fun recognize(context: Context, uri: Uri, everyone: Set<String>): Scan {
     val resolver = context.contentResolver
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -96,7 +99,7 @@ internal fun ReceiptScan(people: List<Participant>, digits: Int, onResult: (Stri
         error = false
         scope.launch {
             try {
-                scan = withContext(Dispatchers.IO) { recognize(context, uri, people.map { it.id.value }.toSet()) }
+                scan = scanReceipt(context, uri, people.map { it.id.value }.toSet())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

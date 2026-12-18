@@ -2,7 +2,18 @@ package com.example.travelcalc
 
 import android.os.Bundle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import timber.log.Timber
 import androidx.activity.ComponentActivity
@@ -12,17 +23,35 @@ import com.example.travelcalc.ui.TripsScreen
 import com.example.travelcalc.ui.PersonalizedTheme
 
 class MainActivity : ComponentActivity() {
+    private val model by viewModels<TripsViewModel> { (application as TravelCalcApplication).graph.factory }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         Timber.tag("TravelCalc").d("MainActivity created, restored=%b", savedInstanceState != null)
         enableEdgeToEdge()
-        val controller = (application as TravelCalcApplication).graph.controller
-        setContent {
-            val state by controller.state.collectAsState()
-            PersonalizedTheme(state.appearance) {
-                TripsScreen(state, controller::dispatch)
+        setContent { TripsContent(model) }
+    }
+}
+
+@androidx.compose.runtime.Composable
+internal fun TripsContent(model: TripsViewModel) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state by model.state.collectAsStateWithLifecycle()
+    PersonalizedTheme(state.appearance) {
+        val host = remember { SnackbarHostState() }
+        LaunchedEffect(model) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.events.collect { event ->
+                    when (event) {
+                        TripsEvent.SyncFailed -> host.showSnackbar("Сохранено на телефоне. Учебный сервер недоступен.")
+                    }
+                }
             }
+        }
+        Box(Modifier.fillMaxSize()) {
+            TripsScreen(state, model::dispatch)
+            SnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp))
         }
     }
 }
