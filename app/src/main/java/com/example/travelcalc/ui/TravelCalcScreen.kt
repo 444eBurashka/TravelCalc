@@ -3,6 +3,9 @@ package com.example.travelcalc.ui
 import android.content.Intent
 import androidx.compose.ui.graphics.Color
 import com.example.travelcalc.travelDate
+import com.example.travelcalc.TripsState
+import com.example.travelcalc.TripAction
+import com.example.travelcalc.TripDraft
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,34 +28,44 @@ import java.util.UUID
 
 
 @Composable
-internal fun TripsScreen(loadedTrips: Result<List<Trip>>, save: (List<Trip>) -> Unit, change: (Appearance) -> Unit) {
-    val initial = loadedTrips.getOrNull()
-    if (initial == null) {
+internal fun TripsScreen(state: TripsState, dispatch: (TripAction) -> Unit) {
+    if (!state.ready) {
         Scaffold { padding ->
-            Text("Не удалось прочитать список поездок.", Modifier.padding(padding).padding(24.dp))
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                if (state.error == null) CircularProgressIndicator()
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(state.error)
+                    Button({ dispatch(TripAction.Load) }) { Text("Повторить") }
+                }
+            }
         }
         return
     }
-
-    var trips by remember { mutableStateOf(initial) }
-    var archive by rememberSaveable { mutableStateOf(false) }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    var creating by rememberSaveable { mutableStateOf(false) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var currencyCode by rememberSaveable { mutableStateOf("RUB") }
-    val selected = trips.find { it.id.value == selectedId }
-
-    fun update(next: List<Trip>) {
-        save(next)
-        trips = next
+    if (state.saveFailed) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Не удалось сохранить изменения") },
+            text = { Text("Изменения пока хранятся в памяти. Проверьте свободное место и повторите запись.") },
+            confirmButton = { TextButton({ dispatch(TripAction.RetrySave) }) { Text("Повторить") } },
+        )
     }
-
+    state.error?.let { message ->
+        AlertDialog(
+            onDismissRequest = { dispatch(TripAction.DismissError) },
+            title = { Text("Ошибка загрузки") },
+            text = { Text(message) },
+            confirmButton = { TextButton({ dispatch(TripAction.DismissError) }) { Text("Закрыть") } },
+        )
+    }
+    val trips = state.trips
+    val archive = state.archive
+    val selected = trips.find { it.id == state.selected }
     if (selected != null) {
         key(selected.id) {
             TravelCalcScreen(
                 trip = selected,
-                update = { changed -> update(trips.map { if (it.id == changed.id) changed else it }) },
-                openTrips = { selectedId = null },
+                update = { dispatch(TripAction.Update(it)) },
+                openTrips = { dispatch(TripAction.Open(null)) },
             )
         }
         return
@@ -61,61 +74,53 @@ internal fun TripsScreen(loadedTrips: Result<List<Trip>>, save: (List<Trip>) -> 
     Scaffold { padding ->
         FormList(Modifier.fillMaxSize().padding(padding)) {
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { AppearanceButton(change) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppearanceButton(state.choosingAppearance, { dispatch(TripAction.ShowAppearance(it)) }) {
+                        dispatch(TripAction.Customize(it))
+                    }
+                }
                 Panorama(if (archive) "Архив" else "Мои поездки", "TravelCalc")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!archive, { archive = false }, { Text("Активные") })
-                    FilterChip(archive, { archive = true }, { Text("Архив") })
+                    FilterChip(!archive, { dispatch(TripAction.ArchiveTab(false)) }, { Text("Активные") })
+                    FilterChip(archive, { dispatch(TripAction.ArchiveTab(true)) }, { Text("Архив") })
                 }
                 if (archive && trips.none { it.archived }) Text("Здесь появятся завершённые поездки.")
                 Spacer(Modifier.height(16.dp))
-                Button({
-                    name = ""
-                    currencyCode = "RUB"
-                    creating = true
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("+  Новая поездка") }
-                ExcelImport { imported ->
-                    archive = false
-                    update(trips + imported)
-                    selectedId = imported.id.value
-                }
+                Button(
+                    { dispatch(TripAction.EditDraft(TripDraft())) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) { Text("+  Новая поездка") }
+                ExcelImport(state.importing, dispatch)
                 if (trips.isEmpty()) Text("Создайте поездку или выберите книгу Excel.")
             }
             items(trips.asReversed().filter { it.archived == archive }, key = { it.id.value }) { trip ->
-                TripTile(trip) { selectedId = trip.id.value }
-                TextButton({
-                    update(trips.map { if (it.id == trip.id) it.copy(archived = !archive) else it })
-                }) { Text(if (archive) "Вернуть в активные" else "В архив") }
+                TripTile(trip) { dispatch(TripAction.Open(trip.id)) }
+                TextButton({ dispatch(TripAction.ToggleArchive(trip.id)) }) {
+                    Text(if (archive) "Вернуть в активные" else "В архив")
+                }
             }
         }
     }
 
-    if (creating) {
-        val currency = parseCurrency(currencyCode)
+    state.draft?.let { draft ->
+        fun cancel() = dispatch(TripAction.EditDraft(null))
         AlertDialog(
-            onDismissRequest = { creating = false },
+            onDismissRequest = ::cancel,
             title = { Text("Новая поездка") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field(name, { name = it }, "Название")
-                    Field(currencyCode, { currencyCode = it.uppercase(Locale.ROOT) }, "Код валюты расчёта")
+                    Field(draft.name, { dispatch(TripAction.EditDraft(draft.copy(name = it))) }, "Название")
+                    Field(draft.code, { dispatch(TripAction.EditDraft(draft.copy(code = it.uppercase(Locale.ROOT)))) },
+                        "Код валюты расчёта")
                 }
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        if (currency != null) {
-                            val trip = Trip(TripId(UUID.randomUUID().toString()), name.trim(), emptyList(), currency)
-                            archive = false
-                            update(trips + trip)
-                            selectedId = trip.id.value
-                            creating = false
-                        }
-                    },
-                    enabled = name.isNotBlank() && currency != null,
+                    onClick = { dispatch(TripAction.Create(TripId(UUID.randomUUID().toString()))) },
+                    enabled = draft.name.isNotBlank() && draft.currency != null,
                 ) { Text("Создать") }
             },
-            dismissButton = { TextButton({ creating = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(::cancel) { Text("Отмена") } },
         )
     }
 }

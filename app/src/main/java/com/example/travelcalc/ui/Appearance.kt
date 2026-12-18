@@ -1,6 +1,5 @@
 package com.example.travelcalc.ui
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -9,11 +8,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.travelcalc.ui.theme.*
 
@@ -37,40 +34,24 @@ internal data class Appearance(
 internal val LocalAppearance = staticCompositionLocalOf { Appearance() }
 
 @Composable
-internal fun PersonalizedTheme(content: @Composable ((Appearance) -> Unit) -> Unit) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("appearance", Context.MODE_PRIVATE) }
-    var current by remember {
-        mutableStateOf(Appearance(
-            Palette.entries.find { it.name == prefs.getString("palette", null) } ?: Palette.FOREST,
-            DisplayMode.entries.find { it.name == prefs.getString("mode", null) } ?: DisplayMode.SYSTEM,
-            prefs.getBoolean("landscape", true),
-        ))
-    }
+internal fun PersonalizedTheme(current: Appearance, content: @Composable () -> Unit) {
     val dark = when (current.mode) {
         DisplayMode.SYSTEM -> isSystemInDarkTheme()
         DisplayMode.DARK -> true
         DisplayMode.LIGHT -> false
     }
     CompositionLocalProvider(LocalAppearance provides current) {
-        TravelCalcTheme(darkTheme = dark) {
-            content { next ->
-                prefs.edit().putString("palette", next.palette.name).putString("mode", next.mode.name)
-                    .putBoolean("landscape", next.landscape).apply()
-                current = next
-            }
-        }
+        TravelCalcTheme(darkTheme = dark, content = content)
     }
 }
 
 @Composable
-internal fun AppearanceButton(change: (Appearance) -> Unit) {
-    var visible by rememberSaveable { mutableStateOf(false) }
+internal fun AppearanceButton(visible: Boolean, show: (Boolean) -> Unit, change: (Appearance) -> Unit) {
     val current = LocalAppearance.current
-    TextButton({ visible = true }) { Text("Оформление") }
+    TextButton({ show(true) }) { Text("Оформление") }
     if (!visible) return
     AlertDialog(
-        onDismissRequest = { visible = false },
+        onDismissRequest = { show(false) },
         title = { Text("Оформление") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -91,7 +72,7 @@ internal fun AppearanceButton(change: (Appearance) -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ visible = false }) { Text("Готово") } },
+        confirmButton = { TextButton({ show(false) }) { Text("Готово") } },
         dismissButton = { TextButton({ change(Appearance()) }) { Text("Сбросить") } },
     )
 }

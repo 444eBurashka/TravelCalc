@@ -8,58 +8,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.example.travelcalc.domain.*
-import com.example.travelcalc.importer.*
+import com.example.travelcalc.ImportState
+import com.example.travelcalc.TripAction
+import com.example.travelcalc.domain.BudgetCalculator
 import java.time.LocalDate
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
-internal fun ExcelImport(onImport: (Trip) -> Unit) {
-    val resolver = LocalContext.current.contentResolver
-    val scope = rememberCoroutineScope()
-    var book by remember { mutableStateOf<ExcelWorkbook?>(null) }
-    var year by remember { mutableStateOf(LocalDate.now().year.toString()) }
-    var title by remember { mutableStateOf("") }
-    var preview by remember { mutableStateOf<ImportPreview?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    fun read(open: () -> ExcelWorkbook) {
-        busy = true
-        errorMessage = null
-        scope.launch {
-            try {
-                val (source, result) = withContext(Dispatchers.IO) {
-                    val source = open()
-                    source to importTrip(source, year.toInt())
-                }
-                book = source
-                preview = result
-                if (title.isBlank()) title = result.trip.name
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                errorMessage = when (failure) {
-                    is IllegalStateException, is IllegalArgumentException -> failure.message
-                    else -> null
-                } ?: "Не удалось открыть файл. Выбери книгу .xlsx по шаблону «План-факт»."
-            } finally {
-                busy = false
-            }
-        }
-    }
-
+internal fun ExcelImport(state: ImportState?, dispatch: (TripAction) -> Unit) {
+    val busy = state?.busy == true
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            year = LocalDate.now().year.toString()
-            title = ""
-            read { resolver.openInputStream(uri)?.use { ExcelWorkbook(it) } ?: error("Файл недоступен.") }
-        }
+        if (uri != null) dispatch(TripAction.ReadBook(uri.toString(), LocalDate.now().year))
     }
     OutlinedButton(
         onClick = { picker.launch(arrayOf("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) },
@@ -67,25 +26,26 @@ internal fun ExcelImport(onImport: (Trip) -> Unit) {
         enabled = !busy,
     ) { Text(if (busy) "Читаю книгу…" else "Импорт из Excel") }
 
-    val result = preview
+    val result = state?.preview
     if (result != null) {
+        val title = state.title
+        val year = state.year
         val trip = result.trip
         val totals = remember(trip) { BudgetCalculator.totals(BudgetCalculator.rows(trip)) }
         val yearChanged = year.toIntOrNull() != result.year
         fun close() {
-            preview = null
-            book = null
+            dispatch(TripAction.CancelImport)
         }
         AlertDialog(
             onDismissRequest = { if (!busy) close() },
             title = { Text("Импорт поездки") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Field(title, { title = it }, "Название поездки")
-                    Field(year, { if (!busy) year = it.filter(Char::isDigit).take(4) }, "Год для дат без года")
+                    Field(title, { dispatch(TripAction.ImportTitle(it)) }, "Название поездки")
+                    Field(year, { if (!busy) dispatch(TripAction.ImportYear(it)) }, "Год для дат без года")
                     if (yearChanged) {
                         TextButton(
-                            onClick = { book?.let { source -> read { source } } },
+                            onClick = { dispatch(TripAction.ReadBook(state.uri, year.toInt())) },
                             enabled = !busy && (year.toIntOrNull() ?: 0) in 1900..9999,
                         ) { Text("Обновить предпросмотр") }
                     }
@@ -101,22 +61,11 @@ internal fun ExcelImport(onImport: (Trip) -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        close()
-                        onImport(trip.copy(name = title.trim()))
-                    },
+                    onClick = { dispatch(TripAction.ConfirmImport) },
                     enabled = !busy && !yearChanged && title.isNotBlank(),
                 ) { Text("Создать поездку") }
             },
             dismissButton = { TextButton({ close() }, enabled = !busy) { Text("Отмена") } },
-        )
-    }
-    errorMessage?.let { message ->
-        AlertDialog(
-            onDismissRequest = { errorMessage = null },
-            title = { Text("Ошибка импорта") },
-            text = { Text(message) },
-            confirmButton = { TextButton({ errorMessage = null }) { Text("Закрыть") } },
         )
     }
 }

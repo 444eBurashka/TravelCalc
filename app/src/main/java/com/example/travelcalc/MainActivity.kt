@@ -1,6 +1,8 @@
 package com.example.travelcalc
 
 import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import timber.log.Timber
 import androidx.activity.ComponentActivity
@@ -15,11 +17,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Timber.tag("TravelCalc").d("MainActivity created, restored=%b", savedInstanceState != null)
         enableEdgeToEdge()
-        val store = TripStore(this)
-        val loadedTrips = runCatching { store.load() }
+        val controller = (application as TravelCalcApplication).graph.controller
         setContent {
-            PersonalizedTheme { change ->
-                TripsScreen(loadedTrips, store::save, change)
+            val state by controller.state.collectAsState()
+            PersonalizedTheme(state.appearance) {
+                TripsScreen(state, controller::dispatch)
             }
         }
     }

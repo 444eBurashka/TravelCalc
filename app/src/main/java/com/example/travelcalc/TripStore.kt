@@ -1,6 +1,9 @@
 package com.example.travelcalc
 
-import android.content.Context
+import android.content.SharedPreferences
+import com.example.travelcalc.ui.Appearance
+import com.example.travelcalc.ui.DisplayMode
+import com.example.travelcalc.ui.Palette
 import timber.log.Timber
 import com.example.travelcalc.domain.*
 import java.time.LocalDate
@@ -8,8 +11,18 @@ import java.util.Currency
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class TripStore(context: Context) {
-    private val preferences = context.getSharedPreferences("travelcalc", Context.MODE_PRIVATE)
+internal class TripStore(
+    private val preferences: SharedPreferences,
+    private val legacyAppearance: SharedPreferences,
+) {
+    fun appearance(): Appearance {
+        val prefs = if (preferences.contains("palette")) preferences else legacyAppearance
+        return Appearance(
+            Palette.entries.find { it.name == prefs.getString("palette", null) } ?: Palette.FOREST,
+            DisplayMode.entries.find { it.name == prefs.getString("mode", null) } ?: DisplayMode.SYSTEM,
+            prefs.getBoolean("landscape", true),
+        )
+    }
 
     fun load(): List<Trip> {
         Timber.tag("TravelCalc").d("TripStore: loading")
@@ -29,12 +42,15 @@ internal class TripStore(context: Context) {
         }
     }
 
-    fun save(trips: List<Trip>) {
+    fun save(trips: List<Trip>, appearance: Appearance) {
         Timber.tag("TravelCalc").d("TripStore: saving %d trips", trips.size)
         try {
             val json = JSONArray(trips.map(::encode))
-            preferences.edit().putString("trips", json.toString()).remove("trip").apply()
-            Timber.tag("TravelCalc").i("TripStore: write queued")
+            val written = preferences.edit().putString("trips", json.toString()).remove("trip")
+                .putString("palette", appearance.palette.name).putString("mode", appearance.mode.name)
+                .putBoolean("landscape", appearance.landscape).commit()
+            check(written) { "TripStore write failed" }
+            Timber.tag("TravelCalc").i("TripStore: saved %d trips", trips.size)
         } catch (failure: Exception) {
             Timber.tag("TravelCalc").e("TripStore: save failed (%s)", failure.javaClass.simpleName)
             throw failure
