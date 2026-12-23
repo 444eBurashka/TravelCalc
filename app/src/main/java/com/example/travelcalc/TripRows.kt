@@ -49,7 +49,7 @@ internal object TripRows {
         else -> emptyList()
     }
 
-    private fun decode(json: JSONObject): Trip {
+    fun decode(json: JSONObject): Trip {
         val rates = json.getJSONObject("rates")
         return Trip(
             TripId(json.optString("id", "local")),
@@ -97,10 +97,11 @@ internal object TripRows {
                     entry.getString("stage"), entry.getString("planned").toBigDecimal(), outcome)
             },
             json.optBoolean("archived"),
+            json.optJSONArray("stops")?.objects().orEmpty().map { it.place() },
         )
     }
 
-    private fun encode(trip: Trip): JSONObject {
+    fun encode(trip: Trip): JSONObject {
         val rates = JSONObject()
         trip.rates.forEach { (currency, rate) -> rates.put(currency.currencyCode, rate.toPlainString()) }
         val people = JSONArray(trip.participants.map {
@@ -142,6 +143,7 @@ internal object TripRows {
             }
         })
         return JSONObject().put("id", trip.id.value).put("archived", trip.archived).put("name", trip.name).put("currency", trip.settlementCurrency.currencyCode)
+            .put("stops", JSONArray(trip.stops.map { it.json() }))
             .put("people", people).put("rates", rates).put("expenses", expenses).put("budget", budget)
     }
 

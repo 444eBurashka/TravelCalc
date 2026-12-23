@@ -28,7 +28,7 @@ import java.util.UUID
 
 
 @Composable
-internal fun TripsScreen(state: TripsState, dispatch: (TripAction) -> Unit) {
+internal fun TripsScreen(state: TripsState, dispatch: (TripAction) -> Unit, sync: com.example.travelcalc.SyncManager? = null) {
     if (!state.ready) {
         Scaffold { padding ->
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -75,6 +75,7 @@ internal fun TripsScreen(state: TripsState, dispatch: (TripAction) -> Unit) {
         FormList(Modifier.fillMaxSize().padding(padding)) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (sync != null) SyncButton(sync)
                     AppearanceButton(state.choosingAppearance, { dispatch(TripAction.ShowAppearance(it)) }) {
                         dispatch(TripAction.Customize(it))
                     }

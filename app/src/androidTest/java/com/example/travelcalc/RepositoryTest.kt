@@ -49,7 +49,7 @@ class RepositoryTest {
             compose.onNodeWithText(trip.name).performScrollTo().assertIsDisplayed()
             val updated = trip.copy(name = "Обновлённая поездка")
             runBlocking { repository.save(updated) }
-            val warning = hasText("Учебный сервер недоступен", substring = true)
+            val warning = hasText("Ошибка синхронизации", substring = true)
             compose.waitUntil(5000) { compose.onAllNodes(warning).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(warning).assertIsDisplayed()
             compose.onNodeWithText(updated.name).assertExists()

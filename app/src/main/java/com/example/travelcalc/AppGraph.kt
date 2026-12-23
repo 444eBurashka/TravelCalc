@@ -22,7 +22,8 @@ internal class AppGraph(app: Application) {
         app.getSharedPreferences("appearance", Context.MODE_PRIVATE),
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val repository = TripsRepository(storage, DemoBackend(if (BuildConfig.DEBUG) 4 else 0), scope)
+    val sync = SyncManager(app, scope)
+    private val repository = TripsRepository(storage, null, scope, sync).also(sync::start)
     private val service = TripsService(repository, app.contentResolver, Dispatchers.IO)
     private val controller = TripsController(scope, service::execute)
     val factory = viewModelFactory {

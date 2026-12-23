@@ -37,6 +37,15 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 internal fun TripsContent(model: TripsViewModel) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val sync = (androidx.compose.ui.platform.LocalContext.current.applicationContext as TravelCalcApplication).graph.sync
+    LaunchedEffect(sync) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                sync.automatic()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+    }
     val state by model.state.collectAsStateWithLifecycle()
     PersonalizedTheme(state.appearance) {
         val host = remember { SnackbarHostState() }
@@ -44,13 +53,13 @@ internal fun TripsContent(model: TripsViewModel) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.events.collect { event ->
                     when (event) {
-                        TripsEvent.SyncFailed -> host.showSnackbar("Сохранено на телефоне. Учебный сервер недоступен.")
+                        TripsEvent.SyncFailed -> host.showSnackbar("Сохранено на телефоне. Ошибка синхронизации.")
                     }
                 }
             }
         }
         Box(Modifier.fillMaxSize()) {
-            TripsScreen(state, model::dispatch)
+            TripsScreen(state, model::dispatch, sync)
             SnackbarHost(host, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp))
         }
     }

@@ -49,8 +49,9 @@ internal sealed interface TripsEvent {
 
 internal class TripsRepository(
     private val cache: TripStore,
-    private val backend: TripsBackend,
+    private val backend: TripsBackend?,
     scope: CoroutineScope,
+    private val sync: SyncManager? = null,
 ) {
     private val changes = Mutex()
     private val notifications = Channel<TripsEvent>(Channel.UNLIMITED)
@@ -62,7 +63,7 @@ internal class TripsRepository(
     private val pending = Channel<List<Trip>>(Channel.CONFLATED)
 
     init {
-        scope.launch {
+        if (backend != null) scope.launch {
             var remote: MutableMap<TripId, Trip>? = null
             for (snapshot in pending) {
                 try {
@@ -85,6 +86,25 @@ internal class TripsRepository(
         }
     }
 
+    private fun changed(trips: List<Trip>) {
+        if (sync == null) pending.trySend(trips) else {
+            runCatching { requireNotNull(sync).current(trips) }.onFailure { notifications.trySend(TripsEvent.SyncFailed) }
+            sync.automatic()
+        }
+    }
+
+    suspend fun snapshot() = changes.withLock { requireNotNull(sync).current(cache.load()) }
+
+    suspend fun applyRemote(before: SharedTrips, result: SharedTrips) = changes.withLock {
+        val manager = requireNotNull(sync)
+        if (cache.load() != before.trips) {
+            manager.request()
+        } else {
+            if (result.trips != before.trips) cache.save(result.trips, cache.appearance())
+            manager.record(result)
+        }
+    }
+
     suspend fun load(): List<Trip> = cache.load()
 
     suspend fun appearance() = cache.appearance()
@@ -93,21 +113,21 @@ internal class TripsRepository(
     suspend fun saveAll(trips: List<Trip>, appearance: Appearance) {
         changes.withLock {
             val previous = cache.save(trips, appearance)
-            if (previous != trips) pending.send(trips)
+            if (previous != trips) changed(trips)
         }
     }
 
     suspend fun save(trip: Trip) {
         changes.withLock {
             cache.upsert(trip)
-            pending.send(cache.load())
+            changed(cache.load())
         }
     }
 
     suspend fun delete(id: TripId) {
         changes.withLock {
             cache.delete(id)
-            pending.send(cache.load())
+            changed(cache.load())
         }
     }
 }
